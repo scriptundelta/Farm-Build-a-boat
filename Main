@@ -1,0 +1,210 @@
+local Rayfield = loadstring(game:HttpGet('https://sirius.menu/rayfield'))()
+
+-- Данные локализации
+local currentLang = "RU"
+local elements = {} -- Сюда сохраним ссылки на элементы UI для их обновления
+
+local translations = {
+    RU = {
+        title = "🔥 Супер Мод Меню | Построй Корабль",
+        steal_tab = "Кража",
+        settings_tab = "Настройки",
+        select_player = "Выберите игрока",
+        refresh_btn = "🔄 Обновить список игроков",
+        steal_btn = "⚡ УКРАСТЬ ПОСТРОЙКУ",
+        lang_label = "Выбор языка / Language",
+        success = "Успех",
+        copied = "Постройка скопирована на твою базу!",
+        error = "Ошибка",
+        no_player = "Сначала выберите игрока!",
+        no_blocks = "У этого игрока не найдено блоков для кражи."
+    },
+    EN = {
+        title = "🔥 Super Mod Menu | Build a Boat",
+        steal_tab = "Steal",
+        settings_tab = "Settings",
+        select_player = "Select Player",
+        refresh_btn = "🔄 Refresh Player List",
+        steal_btn = "⚡ STEAL BUILD",
+        lang_label = "Language / Выбор языка",
+        success = "Success",
+        copied = "Structure copied to your base!",
+        error = "Error",
+        no_player = "Select a player first!",
+        no_blocks = "No blocks found for this player."
+    }
+}
+
+-- Инициализация окна
+local Window = Rayfield:CreateWindow({
+   Name = translations[currentLang].title,
+   LoadingTitle = "Loading Mod Menu...",
+   LoadingSubtitle = "by AI",
+   ConfigurationSaving = { Enabled = false },
+   KeySystem = false
+})
+
+-- Создаем вкладки
+local StealTab = Window:CreateTab("🛸 " .. translations[currentLang].steal_tab)
+local SettingsTab = Window:CreateTab("⚙️ " .. translations[currentLang].settings_tab)
+
+local selectedPlayer = nil
+
+-- Функция получения списка игроков
+local function getPlayerNames()
+    local players = {}
+    for _, p in pairs(game:GetService("Players"):GetPlayers()) do
+        if p ~= game:GetService("Players").LocalPlayer then
+            table.insert(players, p.Name)
+        end
+    end
+    return players
+end
+
+-- ================= ЭЛЕМЕНТЫ ВКЛАДКИ КРАЖИ =================
+
+elements.PlayerDropdown = StealTab:CreateDropdown({
+   Name = translations[currentLang].select_player,
+   Options = getPlayerNames(),
+   CurrentOption = {""},
+   MultipleOptions = false,
+   Callback = function(Option)
+       selectedPlayer = Option[1]
+   end,
+})
+
+elements.RefreshBtn = StealTab:CreateButton({
+   Name = translations[currentLang].refresh_btn,
+   Callback = function()
+       elements.PlayerDropdown:Refresh(getPlayerNames(), true)
+   end,
+})
+
+-- РЕАЛЬНАЯ ЛОГИКА КРАЖИ ДЛЯ BUILD A BOAT
+local function realSteal(targetName)
+    local target = game:GetService("Players"):FindFirstChild(targetName)
+    local lp = game:GetService("Players").LocalPlayer
+    if not target then return end
+
+    -- Находим строительную зону локального игрока, чтобы знать куда двигать блоки
+    local myZone = nil
+    for _, zone in pairs(workspace:GetChildren()) do
+        if zone.Name:sub(-4) == "Zone" and zone:FindFirstChild("Owner") and zone.Owner.Value == lp.Name then
+            myZone = zone
+            break
+        end
+    end
+    
+    -- Если зону не нашли по Owner, ищем по цвету команды
+    if not myZone and lp.Team then
+        local teamColor = lp.Team.TeamColor.Name
+        myZone = workspace:FindFirstChild(teamColor .. "Zone")
+    end
+
+    if overturning then return end -- Защита от дурака
+
+    local blocksFound = false
+    -- В Build a Boat все постройки во время строительства лежат в моделях игроков или спец-папках
+    for _, obj in pairs(workspace:GetChildren()) do
+        -- Проверяем модели, названные именем игрока (так игра группирует корабли на базах)
+        if obj:IsA("Model") and (obj.Name == target.Name or (obj:FindFirstChild("Owner") and obj.Owner.Value == target.Name)) then
+            
+            for _, block in pairs(obj:GetChildren()) do
+                if block:IsA("BasePart") or block:IsA("Model") then
+                    blocksFound = true
+                    local clone = block:Clone()
+                    
+                    -- Очищаем внутренние скрипты игры, которые могут сломать деталь при переносе
+                    for _, child in pairs(clone:GetDescendants()) do
+                        if child:IsA("BodyGyro") or child:IsA("BodyVelocity") or child:IsA("Weld") then
+                            child:Destroy()
+                        end
+                    end
+                    
+                    clone.Parent = workspace
+                    
+                    -- Перемещаем на нашу базу
+                    if myZone then
+                        clone:MoveTo(myZone.Position + Vector3.new(0, 5, 0))
+                    elseif lp.Character and lp.Character:FindFirstChild("HumanoidRootPart") then
+                        clone:MoveTo(lp.Character.HumanoidRootPart.Position + Vector3.new(0, 5, 0))
+                    end
+                end
+            end
+        end
+    end
+
+    if blocksFound then
+        Rayfield:Notify({
+           Title = translations[currentLang].success,
+           Content = translations[currentLang].copied,
+           Duration = 4
+        })
+    else
+        -- Альтернативный поиск в папках стадий, если корабль уже плывет
+        local boatStages = workspace:FindFirstChild("BoatStages")
+        if boatStages then
+            for _, stage in pairs(boatStages:GetChildren()) do
+                for _, stageObj in pairs(stage:GetChildren()) do
+                    if stageObj.Name == target.Name then
+                        local clone = stageObj:Clone()
+                        clone.Parent = workspace
+                        if myZone then clone:MoveTo(myZone.Position + Vector3.new(0, 5, 0)) end
+                        blocksFound = true
+                    end
+                end
+            end
+        end
+        
+        if not blocksFound then
+            Rayfield:Notify({
+               Title = translations[currentLang].error,
+               Content = translations[currentLang].no_blocks,
+               Duration = 4
+            })
+        end
+    end
+end
+
+elements.StealBtn = StealTab:CreateButton({
+   Name = translations[currentLang].steal_btn,
+   Callback = function()
+       if selectedPlayer and selectedPlayer ~= "" then
+           realSteal(selectedPlayer)
+       else
+           Rayfield:Notify({
+              Title = translations[currentLang].error,
+              Content = translations[currentLang].no_player,
+              Duration = 3
+           })
+       end
+   end,
+})
+
+-- ================= НАСТРОЙКИ ЯЗЫКА =================
+
+-- Функция динамического обновления текстов в UI
+local function updateLanguage(newLang)
+    currentLang = newLang
+    local t = translations[currentLang]
+    
+    -- Обновляем заголовки элементов через внутренние методы Rayfield
+    if elements.PlayerDropdown then elements.PlayerDropdown:Set({Name = t.select_player}) end
+    -- Для обычных кнопок Rayfield не имеет метода SetText, поэтому мы обновляем их напрямую через их объекты
+    if elements.RefreshBtn then elements.RefreshBtn.Text = t.refresh_btn end
+    if elements.StealBtn then elements.StealBtn.Text = t.steal_btn end
+end
+
+SettingsTab:CreateDropdown({
+   Name = translations[currentLang].lang_label,
+   Options = {"Русский (RU)", "English (EN)"},
+   CurrentOption = {currentLang == "RU" and "Русский (RU)" or "English (EN)"},
+   MultipleOptions = false,
+   Callback = function(Option)
+       if Option[1] == "Русский (RU)" then
+           updateLanguage("RU")
+       else
+           updateLanguage("EN")
+       end
+   end,
+})
